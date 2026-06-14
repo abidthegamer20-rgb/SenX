@@ -1,0 +1,6 @@
+{
+  "name": "Real-time Chat App",
+  "description": "A real-time chatting app using Firebase Auth and Firestore, featuring unique username search, status indicators, and typing notifications with a modern black, silver, and white theme.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

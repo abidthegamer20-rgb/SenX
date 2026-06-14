@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Identity Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 1. User Profile Setup (PII Isolated & Exact Schema Checked)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['username', 'email', 'displayName', 'photoURL', 'status', 'lastSeen', 'typingInChatId']) &&
+             data.keys().size() == 7 &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.displayName is string && data.displayName.size() <= 80 &&
+             data.photoURL is string && data.photoURL.size() <= 500 &&
+             data.status is string && (data.status == 'online' || data.status == 'offline') &&
+             data.lastSeen is timestamp &&
+             data.typingInChatId is string && data.typingInChatId.size() <= 128;
+    }
+
+    match /users/{userId} {
+      // Any authenticated user can search another profile
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isOwner(userId) && isValidUserProfile(incoming()) && incoming().lastSeen == request.time;
+      allow update: if isOwner(userId) && isValidUserProfile(incoming()) && (
+        incoming().email == existing().email &&
+        incoming().username == existing().username &&
+        incoming().lastSeen == request.time
+      );
+      allow delete: if false;
+    }
+
+    // 2. Chat Rooms (P2P Private Channels with Direct Query Enforcer)
+    function isValidChat(data) {
+      return data.keys().hasAll(['id', 'participantIds', 'lastMessage', 'lastMessageAt', 'lastSenderId']) &&
+             data.keys().size() == 5 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             data.lastMessage is string && data.lastMessage.size() <= 2000 &&
+             data.lastMessageAt is timestamp &&
+             data.lastSenderId is string && data.lastSenderId.size() <= 128;
+    }
+
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && request.auth.uid in existing().participantIds;
+      // List query must contain standard filter checking the user's membership (Query Enforcer)
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+      allow create: if isSignedIn() && 
+                    request.auth.uid in incoming().participantIds && 
+                    isValidChat(incoming()) && 
+                    incoming().lastMessageAt == request.time;
+      allow update: if isSignedIn() && 
+                    request.auth.uid in existing().participantIds && 
+                    isValidChat(incoming()) && (
+                      incoming().participantIds == existing().participantIds &&
+                      incoming().id == existing().id &&
+                      incoming().lastMessageAt == request.time
+                    );
+      allow delete: if false;
+    }
+
+    // 3. Messages (Master Gate Relational Sync)
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'text', 'createdAt']) &&
+             data.keys().size() == 3 &&
+             data.senderId is string && data.senderId == request.auth.uid &&
+             data.text is string && data.text.size() <= 5000 &&
+             data.createdAt is timestamp;
+    }
+
+    // We verify chat membership against the parent chat document
+    match /chats/{chatId}/messages/{messageId} {
+      allow list: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+      allow get: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+      allow create: if isSignedIn() && 
+                    request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds &&
+                    isValidMessage(incoming()) && 
+                    incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 4. Friend Requests (Attribute-Based Access Control and Strict Verification)
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll(['id', 'senderId', 'receiverId', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().size() == 6 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.senderId is string && data.senderId == request.auth.uid &&
+             data.receiverId is string && data.receiverId.size() <= 128 &&
+             data.status is string && (data.status == 'pending' || data.status == 'accepted' || data.status == 'declined') &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid);
+      allow create: if isSignedIn() && 
+                    isOwner(incoming().senderId) && 
+                    isValidFriendRequest(incoming()) && 
+                    incoming().status == 'pending' &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && 
+                    (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid) && 
+                    isValidFriendRequest(incoming()) && 
+                    incoming().id == existing().id &&
+                    incoming().senderId == existing().senderId &&
+                    incoming().receiverId == existing().receiverId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "userProfile": {
+      "title": "UserProfile",
+      "description": "Public profile details and real-time status of a registered chat user",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "description": "Unique search identifier for the user" },
+        "email": { "type": "string", "description": "The user's registered system email" },
+        "displayName": { "type": "string", "description": "Display name of the user" },
+        "photoURL": { "type": "string", "description": "Profile picture URL indicator" },
+        "status": { "type": "string", "enum": ["online", "offline"], "description": "Real-time presence indicator" },
+        "lastSeen": { "type": "string", "format": "date-time", "description": "Timestamp of the last active state" },
+        "typingInChatId": { "type": "string", "description": "The current chatId where the user is typing, or empty if none" }
+      },
+      "required": ["username", "email", "displayName", "photoURL", "status", "lastSeen"]
+    },
+    "chat": {
+      "title": "Chat",
+      "description": "A communication room containing exactly two user participants",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Alpha-sorted combined sender and receiver ID" },
+        "participantIds": { "type": "array", "description": "Strictly limited identifiers of the two participants" },
+        "lastMessage": { "type": "string", "description": "The last sent message content preview" },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Timestamp of the last sent message" },
+        "lastSenderId": { "type": "string", "description": "UID of the sender who posted the last message" }
+      },
+      "required": ["id", "participantIds", "lastMessage", "lastMessageAt"]
+    },
+    "message": {
+      "title": "Message",
+      "description": "An individual chat message within a conversation",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "UID of the user sending the message" },
+        "text": { "type": "string", "description": "Content text of the message" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when the message was sent" }
+      },
+      "required": ["senderId", "text", "createdAt"]
+    },
+    "friendRequest": {
+      "title": "FriendRequest",
+      "description": "A friendship negotiation status document between two users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Deterministic senderId_receiverId identifier" },
+        "senderId": { "type": "string", "description": "UID of the user initiating the friendship" },
+        "receiverId": { "type": "string", "description": "UID of the target user requested" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"], "description": "Present status of friendship request" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when request created" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp when status last changed" }
+      },
+      "required": ["id", "senderId", "receiverId", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "userProfile",
+      "description": "User profiles keyed by their respective Auth user ID"
+    },
+    "/chats/{chatId}": {
+      "schema": "chat",
+      "description": "Active chat threads between pairs of users"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "message",
+      "description": "Individual messages inside an active chat thread"
+    },
+    "/friendRequests/{requestId}": {
+      "schema": "friendRequest",
+      "description": "Friend request and friendship status documents"
+    }
+  }
+}
